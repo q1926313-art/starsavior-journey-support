@@ -1,0 +1,9 @@
+/.journey-venv/
+/.venv/
+/dist/
+__pycache__/
+*.py[cod]
+*.log
+*.jsonl
+.env
+.env.*

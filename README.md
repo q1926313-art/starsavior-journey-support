@@ -6,7 +6,7 @@ PC판 스타세이비어의 한국어 여정 화면을 읽어 **지금 보이는
 
 ## 처음 설치할 때
 
-1. **Windows 10/11 x64**에 [공식 Windows용 Python](https://www.python.org/downloads/windows/) **3.14.x (64-bit)**를 설치하세요. 일반 CPython x64 빌드를 사용하고, 설치 옵션에서 **Tcl/Tk**, **pip**, **Python 런처(`py`)**를 포함하세요. ARM64·32비트·자유 스레드(`3.14t`) 빌드는 대상이 아닙니다. 명령 프롬프트에서 `py -3.14 -c "import tkinter, sysconfig; print(sysconfig.get_platform(), tkinter.TkVersion)"`를 실행하면 `win-amd64`와 Tk 버전이 나와야 합니다.
+1. **Windows 10/11 x64**에 [공식 Windows용 Python](https://www.python.org/downloads/windows/) **3.14.x (64-bit)**를 설치하세요. 일반 CPython x64 빌드를 사용하고, 설치 옵션에서 **Tcl/Tk**, **pip(22.3 이상)**, **Python 런처(`py`)**를 포함하세요. ARM64·32비트·자유 스레드(`3.14t`) 빌드는 대상이 아닙니다. 명령 프롬프트에서 `py -3.14 -c "import tkinter, sysconfig; print(sysconfig.get_platform(), tkinter.TkVersion)"`를 실행하면 `win-amd64`와 Tk 버전이 나와야 합니다.
 2. **Windows 한국어 OCR**이 필요합니다. Windows 설정의 **시간 및 언어 → 언어(및 지역)**에서 한국어를 추가하세요. 한글 입력기가 있어도 OCR은 없을 수 있습니다. 관리자 PowerShell에서 아래 첫 명령의 `State`가 `Installed`인지 확인하고, 없다면 두 번째 명령으로 Windows 언어 기능을 설치하세요. 서포터 자체는 관리자 권한으로 실행할 필요가 없습니다.
 
    ```powershell
@@ -28,7 +28,7 @@ PC판 스타세이비어의 한국어 여정 화면을 읽어 **지금 보이는
 ## 버전 확인과 문제 해결
 
 - **시작 설정 → 설치 버전**에서 현재 버전을 봅니다. **업데이트 확인**을 누를 때만 공개 GitHub 저장소의 최신 정식 릴리스를 조회합니다. 로그인이나 토큰은 필요 없습니다. 새 버전이 있으면 **배포 페이지**에서 ZIP을 받은 뒤 새 폴더에서 위 설치 절차를 반복하세요. 자동으로 파일을 바꾸지 않습니다. 연결 실패는 최신 버전이라는 뜻이 아닙니다.
-- **설치가 중단됐다면** Python·네트워크·한국어 OCR 오류를 해결한 뒤, 같은 폴더에서 `install.cmd`를 다시 실행하세요. 완료되기 전에는 실행기가 패널을 시작하지 않습니다. 설치 폴더를 옮겼거나 Python을 다시 설치한 뒤에도 먼저 `install.cmd`를 실행하세요. 기존 `.journey-venv`가 서포터가 만든 폴더가 아니라는 경고가 나오면 그 폴더를 지우지 말고 배포본을 다른 새 폴더에 푸세요.
+- **설치가 중단됐다면** Python·네트워크·한국어 OCR 오류를 해결한 뒤, 패널을 닫고 같은 폴더에서 `install.cmd`를 다시 실행하세요. 완료되기 전에는 실행기가 패널을 시작하지 않습니다. 설치 폴더를 옮겼거나 Python을 다시 설치한 뒤에도 먼저 `install.cmd`를 실행하세요. 기존 `.journey-venv`가 서포터가 만든 폴더가 아니라는 경고가 나오면 그 폴더를 지우지 말고 배포본을 다른 새 폴더에 푸세요.
 
 ## 소스에서 배포본 만들기
 

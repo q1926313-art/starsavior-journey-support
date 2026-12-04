@@ -9,7 +9,7 @@ from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import quote
 
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 REPOSITORY = 'q1926313-art/starsavior-journey-support'
 
 _TIMEOUT = 8.0

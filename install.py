@@ -1,5 +1,6 @@
 """One-time Windows setup. Never install into the base interpreter or launch the game."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -29,9 +30,12 @@ def install() -> None:
         raise RuntimeError("Windows x64용 일반 CPython 3.14가 필요합니다. ARM64·32비트·자유 스레드 빌드는 지원하지 않습니다.")
     try:
         import tkinter
-        tkinter.Tcl().call("info", "patchlevel")
-    except (ImportError, RuntimeError) as error:
+    except ImportError as error:
         raise RuntimeError("Python 설치 프로그램에서 Tcl/Tk를 추가한 뒤 다시 시도하세요.") from error
+    try:
+        tkinter.Tcl().call("info", "patchlevel")
+    except tkinter.TclError as error:
+        raise RuntimeError(f"Tcl/Tk를 초기화할 수 없습니다. Python 설치를 복구하세요: {error}") from error
     if not (ROOT / "sub-tools/journey/support/journey_live_panel.py").is_file():
         raise RuntimeError("먼저 배포 ZIP 전체를 새 폴더에 풀고 그 안의 install.cmd를 실행하세요.")
     lock = REQUIREMENTS.read_bytes()
@@ -54,10 +58,14 @@ def install() -> None:
     # corrupt the installer itself. Overlay partial wheels if no install finished.
     pip = [sys.executable, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
            "--no-input", "--python", str(python), "--require-virtualenv"]
+    # pip's --python dispatch starts a child interpreter. Don't let inherited
+    # Python paths or system-wide pip target/prefix settings redirect the install.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "_PYTHON", "PIP_", "_PIP_"))}
+    env["PIP_CONFIG_FILE"] = os.devnull
     subprocess.run([*pip, "install", "--index-url", "https://pypi.org/simple", "--only-binary=:all:",
                     "--no-deps", "--force-reinstall" if complete else "--ignore-installed",
-                    "-r", str(REQUIREMENTS)], check=True)
-    subprocess.run([*pip, "check"], check=True)
+                    "-r", str(REQUIREMENTS)], check=True, env=env)
+    subprocess.run([*pip, "check"], check=True, env=env)
     subprocess.run([str(python), "-I", "-X", "utf8", "-c", PROBE], check=True)
     READY.write_bytes(lock)
     print("설치가 끝났습니다. launch-journey-support.cmd로 여정 서포트를 여세요.")
@@ -66,5 +74,7 @@ def install() -> None:
 if __name__ == "__main__":
     try:
         install()
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"설치를 마치지 못했습니다(종료 코드 {error.returncode}). 위 오류를 해결한 뒤 install.cmd를 다시 실행하세요.")
+    except (OSError, RuntimeError) as error:
         sys.exit(f"설치하지 못했습니다: {error}\n원인을 해결한 뒤 install.cmd를 다시 실행하세요.")

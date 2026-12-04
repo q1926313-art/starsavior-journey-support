@@ -101,6 +101,22 @@ def _target_key(target: Target | None) -> tuple[int, int] | None:
     return (target.hwnd, target.pid) if target is not None else None
 
 
+_BRANCHES = ("성공", "실패", "가능한 보상:")
+
+
+def _reward_blocks(reward: str) -> list[tuple[str, str]]:
+    # Success/failure/candidate headings stay visible under their choice.
+    blocks: list[tuple[str, str]] = []
+    for line in filter(str.strip, reward.splitlines()):
+        if line.strip() in _BRANCHES:
+            blocks.append(("branch", line.strip()))
+        elif blocks and blocks[-1][0] == "result":
+            blocks[-1] = ("result", blocks[-1][1] + "\n" + line)
+        else:
+            blocks.append(("result", line))
+    return blocks
+
+
 class JourneyPanel:
     def __init__(self, root: tk.Tk, image: Path | None) -> None:
         self.root = root
@@ -189,7 +205,7 @@ class JourneyPanel:
         self.body.columnconfigure(0, weight=1)
         self.body.rowconfigure(0, weight=1)
         report_area = ttk.Frame(self.body, style="Panel.TFrame")
-        self.skill_shelf = SkillShelf(self.body, skills=self.image is None)
+        self.skill_shelf = SkillShelf(self.body)
         report_area.grid(row=0, column=0, sticky="nsew")
         if self.image is not None:
             self.body.pack(fill="both", expand=True)
@@ -210,6 +226,7 @@ class JourneyPanel:
         self.report.tag_configure("choice", font="JourneyStrong", foreground=INK, spacing1=9, spacing3=4)
         self.report.tag_configure("recommended", font="JourneyStrong", foreground=ACCENT, spacing1=9, spacing3=4)
         self.report.tag_configure("result", foreground=INK, lmargin1=6, lmargin2=6, spacing2=3, spacing3=3)
+        self.report.tag_configure("branch", font="JourneyCaptionBold", foreground=ACCENT, lmargin1=6, spacing1=4)
         self.report.tag_configure("condition", foreground=GOLD, lmargin1=6, lmargin2=6, spacing3=5)
         self.report.tag_configure("note", foreground=MUTED, spacing2=2, spacing3=7)
         self.report.bind("<Tab>", lambda _: self._report_tab(True))
@@ -289,7 +306,6 @@ class JourneyPanel:
                 self.journey_seen = False
                 self.last_training = ""
                 self.training_count.set("일정 미확인")
-            self.skill_shelf.show_outcomes(())
             self.skill_shelf.show_rows(self.journal.skill_rows())
             self.pick = None
             self.receipt_until = 0.0
@@ -1063,22 +1079,8 @@ class JourneyPanel:
         elif self.pick is not None and self.latest_at <= self.pick.observed_at:
             # The frame on which a click was seen is no longer a current menu.
             snapshot = None
-        outcomes = ()
-        if not self.journal_open:
-            if self.pick is not None and self.pick.uncertainty:
-                outcomes = ((f"{self.pick.label} · {self.pick.uncertainty}", self.pick.prediction),)
-            elif snapshot is not None and not (
-                    not archive and snapshot.screen == "여정 이벤트" and snapshot.status == "확인 필요"
-                    and all(row.reward == "보상 미확인" for row in snapshot.rows)):
-                outcomes = tuple((f"{i:02d}  {row.label} · {row.uncertainty}",
-                                  "\n".join(filter(None, (row.reward, row.detail))))
-                                 for i, row in enumerate(snapshot.rows, 1) if row.uncertainty)
-        self.skill_shelf.show_outcomes(outcomes)
         if archive:
-            if outcomes:
-                self.skill_shelf.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
-            else:
-                self.skill_shelf.grid_remove()
+            self.skill_shelf.grid_remove()
         if archive and snapshot.selection:
             name, _, edition = snapshot.savior.partition("  /  ")
             blocks.append(("hero", name or "구원자 미확인"))
@@ -1103,9 +1105,9 @@ class JourneyPanel:
             blocks.append(("section", "화면에서 확인한 결과"))
             blocks.extend(("result", f"{row.name}  ·  {row.kind}  {row.detail}".strip()) for row in snapshot.awards)
         if self.pick is not None:
-            blocks.extend((("section", "직전 클릭 · 예상 효과"), ("choice", self.pick.label)))
-            if not self.pick.uncertainty:
-                blocks.append(("result", self.pick.prediction))
+            label = self.pick.label + (f" · {self.pick.uncertainty}" if self.pick.uncertainty else "")
+            blocks.extend((("section", "직전 클릭 · 예상 효과"), ("choice", label)))
+            blocks.extend(_reward_blocks(self.pick.prediction))
             if self.pick.alternatives:
                 blocks.append(("note", "고르지 않은 갈래의 잠재 후보: " + " / ".join(self.pick.alternatives)))
         if snapshot is None:
@@ -1160,12 +1162,13 @@ class JourneyPanel:
             recommended = role_pick or (advised and row.label == snapshot.headline)
             prefix = f"{index:02d}   " if enumerated else ""
             suffix = "  [직업 추천]" if role_pick else "  [추천]" if recommended else ""
-            blocks.append(("recommended" if recommended else "choice", prefix + row.label + suffix))
-            if row.reward and not row.uncertainty:
-                blocks.append(("result", row.reward))
+            caveat = f" · {row.uncertainty}" if row.uncertainty and row.reward != "보상 미확인" else ""
+            blocks.append(("recommended" if recommended else "choice", prefix + row.label + caveat + suffix))
+            if row.reward:
+                blocks.extend(_reward_blocks(row.reward))
             elif row.click_skills:
                 blocks.append(("result", "잠재스킬: " + ", ".join(row.click_skills)))
-            if row.detail and not row.uncertainty:
+            if row.detail:
                 blocks.append(("condition", row.detail))
         if archive and not rows:
             blocks.append(("choice", snapshot.headline))

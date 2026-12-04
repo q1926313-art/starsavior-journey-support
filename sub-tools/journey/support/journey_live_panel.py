@@ -246,7 +246,7 @@ class JourneyPanel:
             widget.bind("<KP_Enter>", invoke)
             return widget
 
-        self.settings = DisplaySettings(self.panel, self._begin_live)
+        self.settings = DisplaySettings(self.panel, self._begin_live, self._close)
         self.speed_keys = SpeedKeys(self.root)
 
         self.actions = ttk.Frame(self.panel, style="Panel.TFrame")

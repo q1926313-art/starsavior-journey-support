@@ -17,7 +17,7 @@ PUBLIC_FILES = (
 # Deliberately enumerate files, not globs: the installed tree also contains private
 # sessions, capture fixtures, tools for building data, and unrelated game tools.
 LIVE_FILES = (
-    "journey_choice_hud.py", "journey_choice_positions.py", "journey_click.py",
+    "journey_apply_update.py", "journey_choice_hud.py", "journey_choice_positions.py", "journey_click.py",
     "journey_deck.py", "journey_display_settings.py", "journey_dock.py", "journey_gear.py",
     "journey_hud_content.py", "journey_identity.py", "journey_journal.py",
     "journey_live_engine.py", "journey_live_panel.py", "journey_manual_setup.py",
@@ -25,7 +25,8 @@ LIVE_FILES = (
     "journey_reward_titles.py", "journey_skill_shelf.py", "journey_speed.py",
     "journey_speed_icons.py", "journey_theme.py", "journey_typeface.py", "journey_update.py",
     "journey-arcana-thumbnails.npz", "journey-difficulty-routes.json", "journey-event-rewards.json",
-    "journey-reward-titles.npz", "journey-skill-icons.zip", "journey-skill-sources.json",
+    "journey-reward-titles.npz", "journey-selection-art.zip", "journey-skill-icons.zip",
+    "journey-skill-sources.json",
 )
 
 

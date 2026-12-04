@@ -1,19 +1,36 @@
-"""Read public GitHub release metadata. Call check_update() off the Tk thread."""
+"""Check, download and hand off public GitHub releases. Call network functions off the Tk thread."""
 from __future__ import annotations
 
+import ast
+import hashlib
+import io
 import json
+import os
+from pathlib import Path, PurePosixPath
 import re
+import subprocess
+import sys
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from time import monotonic
 from urllib.parse import quote
+from urllib.request import Request, urlopen
+from zipfile import BadZipFile, ZipFile
 
-VERSION = '1.0.1'
+VERSION = '1.0.2'
 REPOSITORY = 'q1926313-art/starsavior-journey-support'
 
 _TIMEOUT = 8.0
+_DOWNLOAD_TIMEOUT = 30.0
 _MAX_JSON = 1024 * 1024
+_MAX_PACKAGE = 64 * 1024 * 1024
+_SUPPORT = 'sub-tools/journey/support'
+APPLY_SCRIPT = f'{_SUPPORT}/journey_apply_update.py'
+_REQUIRED = (APPLY_SCRIPT, f'{_SUPPORT}/journey_live_panel.py', f'{_SUPPORT}/journey_update.py',
+             'launch-journey-support.cmd', 'requirements.txt')
+# support → journey → sub-tools → the folder holding launch-journey-support.cmd
+INSTALL_ROOT = Path(__file__).resolve().parents[3]
 _HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'StarSavior-Journey-Support',
             'X-GitHub-Api-Version': '2022-11-28'}
 _STABLE_TAG = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
@@ -21,10 +38,18 @@ _STABLE_TAG = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 
 
 @dataclass(frozen=True, slots=True)
+class ReleasePackage:
+    version: str
+    url: str
+    size: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateResult:
     state: str
     message: str
-    url: str | None = None
+    package: ReleasePackage | None = None
 
 
 _INVALID = UpdateResult('invalid', 'GitHub의 정식 릴리스 정보를 읽을 수 없습니다.')
@@ -78,6 +103,20 @@ def _get(resource: str, deadline: float) -> tuple[int, object]:
             return status, json.loads(body)
 
 
+def _package(tag: str, version: str, assets: object) -> ReleasePackage | None:
+    name = f'starsavior-journey-support-v{version}.zip'
+    url = f'https://github.com/{REPOSITORY}/releases/download/{quote(tag, safe="")}/{name}'
+    for asset in assets if isinstance(assets, list) else ():
+        if not isinstance(asset, dict) or asset.get('name') != name:
+            continue
+        size, digest = asset.get('size'), asset.get('digest')
+        # The API digest, fetched over TLS from the fixed host, is the trust anchor for the download.
+        if (asset.get('browser_download_url') == url and type(size) is int and 0 < size <= _MAX_PACKAGE
+                and isinstance(digest, str) and re.fullmatch(r'sha256:[0-9a-f]{64}', digest)):
+            return ReleasePackage(version, url, size, digest.removeprefix('sha256:'))
+    return None
+
+
 def _release(payload: object) -> UpdateResult:
     if not isinstance(payload, dict) or payload.get('draft') is not False or payload.get('prerelease') is not False:
         return _INVALID
@@ -87,15 +126,17 @@ def _release(payload: object) -> UpdateResult:
     published = tuple(map(int, match.groups()))
     installed = tuple(map(int, VERSION.split('.')))
     if published > installed:
-        return UpdateResult('available', f'새 버전이 있습니다: {tag}',
-                            f'https://github.com/{REPOSITORY}/releases/tag/{quote(tag, safe="")}')
+        package = _package(tag, '.'.join(map(str, published)), payload.get('assets'))
+        if package is None:
+            return UpdateResult('no_package', f'새 버전 {tag}이 있지만 설치 파일을 확인할 수 없습니다.')
+        return UpdateResult('available', f'새 버전이 있습니다: {tag}', package)
     if published < installed:
         return UpdateResult('ahead', f'설치 버전이 더 높습니다 (설치 v{VERSION} · 배포 {tag}).')
     return UpdateResult('current', f'최신 버전입니다: v{VERSION}')
 
 
 def check_update() -> UpdateResult:
-    """Check once without credentials or file access; only a newer release has a URL."""
+    """Check once without credentials or file access; only a newer verified release has a package."""
     deadline = monotonic() + _TIMEOUT
     try:
         status, payload = _get('releases/latest', deadline)
@@ -122,3 +163,50 @@ def check_update() -> UpdateResult:
     except (HTTPException, OSError):
         return _UNAVAILABLE
     return _UNAVAILABLE
+
+
+def _declared_version(module: bytes) -> str | None:
+    for node in ast.parse(module).body:
+        if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'VERSION' for t in node.targets)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            return node.value.value
+    return None
+
+
+def download_package(package: ReleasePackage, destination: Path) -> Path:
+    """Download and verify the release ZIP, extract it into an empty folder, and return its root."""
+    request = Request(package.url, headers={'User-Agent': _HEADERS['User-Agent'], 'Accept': 'application/octet-stream'})
+    with urlopen(request, timeout=_DOWNLOAD_TIMEOUT) as response:
+        data = response.read(package.size + 1)
+    if len(data) != package.size or hashlib.sha256(data).hexdigest() != package.sha256:
+        raise ValueError('내려받은 파일이 GitHub 릴리스 정보와 다릅니다.')
+    top = f'starsavior-journey-support-v{package.version}'
+    try:
+        with ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            for name in names:
+                parts = PurePosixPath(name).parts
+                if (parts[:1] != (top,) or len(parts) < 2 or '\\' in name or ':' in name
+                        or name.endswith('/') or any(part in ('', '.', '..') for part in parts)):
+                    raise ValueError(f'배포 파일에 허용되지 않은 경로가 있습니다: {name}')
+            if missing := [p for p in _REQUIRED if f'{top}/{p}' not in names]:
+                raise ValueError('배포 파일에 필요한 파일이 없습니다: ' + ', '.join(missing))
+            if _declared_version(archive.read(f'{top}/{_SUPPORT}/journey_update.py')) != package.version:
+                raise ValueError('배포 파일의 버전이 릴리스와 다릅니다.')
+            archive.extractall(destination)
+    except BadZipFile as error:
+        raise ValueError('배포 파일이 올바른 ZIP이 아닙니다.') from error
+    return destination / top
+
+
+def launch_installer(package_root: Path, root: Path = INSTALL_ROOT) -> None:
+    """Start the new release's installer; it waits for this process to exit before copying files."""
+    if not (root / 'launch-journey-support.cmd').is_file():
+        raise FileNotFoundError(f'설치 폴더를 찾을 수 없습니다: {root}')
+    # The installer runs under the base interpreter so it never holds the venv it may rebuild.
+    python = Path(getattr(sys, '_base_executable', sys.executable))
+    if python.name.lower() == 'pythonw.exe':
+        python = python.with_name('python.exe')
+    subprocess.Popen([str(python), '-I', '-B', '-X', 'utf8', str(package_root / APPLY_SCRIPT),
+                      '--pid', str(os.getpid()), '--root', str(root)],
+                     cwd=package_root.parent, creationflags=subprocess.CREATE_NEW_CONSOLE, close_fds=True)

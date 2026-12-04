@@ -1,14 +1,16 @@
 """Display choices and their game-space preview. No screen capture or game access."""
 from __future__ import annotations
 
+from pathlib import Path
 from queue import Empty, SimpleQueue
+import shutil
+import tempfile
 from threading import Thread
 import tkinter as tk
 from tkinter import ttk
-import webbrowser
 
 from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER
-from journey_update import VERSION, check_update
+from journey_update import VERSION, check_update, download_package, launch_installer
 
 SIDES = {'top': '위쪽', 'bottom': '아래쪽', 'left': '왼쪽', 'right': '오른쪽'}
 MODES = {'hud': '게임 안 해설', 'edge': '가장자리 패널', 'window': '별도 창'}
@@ -39,8 +41,10 @@ def add_scrollbar(text: tk.Text) -> ttk.Scrollbar:
 
 
 class DisplaySettings(ttk.Frame):
-    def __init__(self, parent, begin):
+    def __init__(self, parent, begin, close):
         super().__init__(parent, style='Panel.TFrame')
+        self._close_app = close
+        self._package = None
         self.mode = tk.StringVar(self, 'hud')
         self.side = tk.StringVar(self, 'right')
         self.difficulty = tk.StringVar(self, '어려움')
@@ -59,10 +63,11 @@ class DisplaySettings(ttk.Frame):
         self.update_note = ttk.Label(release, style='Meta.Panel.TLabel', justify='left', wraplength=275)
         self.update_note.grid(row=1, column=0, sticky='ew', pady=(4, 0))
         self.update_note.bind('<Configure>', lambda e: self.update_note.configure(wraplength=max(1, e.width)))
-        self.release_button = ttk.Button(release, text='배포 페이지', style='Settings.TButton')
-        self.release_button.grid(row=1, column=1, sticky='e', pady=(4, 0))
+        self.install_button = ttk.Button(release, text='업데이트 진행', style='Settings.TButton',
+                                         command=self._install_update)
+        self.install_button.grid(row=1, column=1, sticky='ne', pady=(4, 0))
         self.update_note.grid_remove()
-        self.release_button.grid_remove()
+        self.install_button.grid_remove()
         tk.Frame(self, height=1, background=OUTLINE).pack(fill='x', pady=(0, 10))
         ttk.Label(self, text='여정 난이도', style='Section.Panel.TLabel').pack(anchor='w', pady=(0, 6))
         difficulties = ttk.Frame(self, style='Panel.TFrame')
@@ -106,7 +111,7 @@ class DisplaySettings(ttk.Frame):
         if self.update_button.instate(['disabled']):
             return
         self.update_button.state(['disabled'])
-        self.release_button.grid_remove()
+        self.install_button.grid_remove()
         self.update_note.configure(text='GitHub에서 최신 버전을 확인하는 중…')
         self.update_note.grid()
         reply = SimpleQueue()
@@ -114,7 +119,7 @@ class DisplaySettings(ttk.Frame):
         def fetch():
             try:
                 result = check_update()
-                reply.put((result.message, result.url))
+                reply.put((result.message, result.package))
             except Exception:
                 # Never expose credentials, paths or subprocess output in the settings UI.
                 reply.put(('업데이트를 확인하지 못했어요. 다시 시도해 주세요.', None))
@@ -124,15 +129,60 @@ class DisplaySettings(ttk.Frame):
 
     def _receive_update(self, reply):
         try:
-            message, url = reply.get_nowait()
+            message, package = reply.get_nowait()
         except Empty:
             self.after(100, self._receive_update, reply)
             return
         self.update_note.configure(text=message)
         self.update_button.state(['!disabled'])
-        if url is not None:
-            self.release_button.configure(command=lambda: webbrowser.open(url))
-            self.release_button.grid()
+        self._package = package
+        if package is not None:
+            self.install_button.state(['!disabled'])
+            self.install_button.grid()
+
+    def _install_update(self):
+        package = self._package
+        if package is None or self.install_button.instate(['disabled']):
+            return
+        self.update_button.state(['disabled'])
+        self.install_button.state(['disabled'])
+        self.update_note.configure(text=f'v{package.version}을 내려받고 확인하는 중…')
+        reply = SimpleQueue()
+
+        def fetch():
+            staging = Path(tempfile.mkdtemp(prefix='journey-update-'))
+            try:
+                reply.put((download_package(package, staging), None))
+            except ValueError as error:
+                shutil.rmtree(staging, ignore_errors=True)
+                reply.put((None, str(error)))
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                reply.put((None, '새 버전을 내려받지 못했어요. 연결을 확인하고 다시 시도해 주세요.'))
+
+        Thread(target=fetch, name='journey-update-download', daemon=True).start()
+        self.after(100, self._receive_package, reply)
+
+    def _receive_package(self, reply):
+        try:
+            package_root, error = reply.get_nowait()
+        except Empty:
+            self.after(100, self._receive_package, reply)
+            return
+        if package_root is not None:
+            try:
+                launch_installer(package_root)
+            except OSError:
+                shutil.rmtree(package_root.parent, ignore_errors=True)
+                error = '업데이트 설치를 시작하지 못했어요. 다시 시도해 주세요.'
+            else:
+                # The installer waits for this process to exit before replacing files.
+                self.update_note.configure(text='업데이트를 적용하고 서포터를 다시 열어요…')
+                self.after(300, self._close_app)
+                return
+        self.update_note.configure(text=error)
+        self.update_button.state(['!disabled'])
+        self.install_button.state(['!disabled'])
 
     def make_speed_button(self, parent):
         button = ttk.Button(parent, style='Speed.Back.TButton',

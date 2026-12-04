@@ -12,7 +12,7 @@ from zipfile import ZipFile
 from PIL import Image, ImageTk
 
 from journey_deck import EMPTY_SLOT
-from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER
+from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER, note_box
 
 ART = Path(__file__).with_name('journey-selection-art.zip')
 _EMPTY_LABEL = '빈 슬롯'
@@ -107,15 +107,16 @@ class ManualSetup(ttk.Frame):
         self.grid_view = tk.Canvas(self, name='grid', background=PAPER, highlightthickness=0, borderwidth=0,
                                    height=self._px(height), takefocus=False)
         self.grid_view.grid(row=row, column=0, sticky='nsew')
+        self.rowconfigure(row, weight=1)
         bar = ttk.Scrollbar(self, orient='vertical', command=self.grid_view.yview)
         bar.grid(row=row, column=1, sticky='ns')
         self.grid_view.configure(yscrollcommand=bar.set)
         self.grid_view.bind('<Configure>', lambda _: self._draw_grid())
         self.grid_view.bind('<MouseWheel>', self._wheel)
         row += 1
-        self._hint = ttk.Label(self, style='Meta.Panel.TLabel', justify='left', width=1, wraplength=320)
-        self._hint.grid(row=row, column=0, columnspan=2, sticky='ew', pady=(3, 0))
-        self._hint.bind('<Configure>', lambda e: self._hint.configure(wraplength=max(1, e.width)))
+        # Two reserved lines: hovering a card or filling a slot never resizes the picker.
+        hint, self._hint = note_box(self, 2)
+        hint.grid(row=row, column=0, columnspan=2, sticky='ew', pady=(3, 0))
         self._trace = self._query.trace_add('write', self._filter)
         self._advance()
         self._refresh()

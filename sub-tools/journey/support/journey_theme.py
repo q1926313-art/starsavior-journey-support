@@ -1,4 +1,5 @@
 """Star Savior's Journey control palette and scalable Tk button faces."""
+import tkinter as tk
 from tkinter import font, ttk
 
 from PIL import Image, ImageDraw, ImageTk
@@ -12,6 +13,20 @@ MUTED = '#C3CAD3'
 ACCENT = '#99CEFF'
 GOLD = '#F4D598'
 OUTLINE = '#4D5765'
+
+
+def note_box(parent, lines, **options):
+    """A caption in a box of fixed height: its text changes without moving its neighbours."""
+    try:
+        line = font.nametofont('JourneyCaption', root=parent).metrics('linespace')
+    except tk.TclError:  # The theme isn't installed, as in an isolated widget.
+        line = font.nametofont('TkDefaultFont', root=parent).metrics('linespace')
+    box = tk.Frame(parent, background=BACKGROUND, height=lines * line + 2)
+    box.pack_propagate(False)
+    label = ttk.Label(box, style='Meta.Panel.TLabel', justify='left', **{'anchor': 'nw', **options})
+    label.pack(fill='both', expand=True)
+    label.bind('<Configure>', lambda e: label.configure(wraplength=max(1, e.width)))
+    return box, label
 
 
 def install_theme(root, scale):

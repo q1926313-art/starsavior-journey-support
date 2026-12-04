@@ -18,7 +18,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
-VERSION = '1.0.2'
+VERSION = '1.0.3'
 REPOSITORY = 'q1926313-art/starsavior-journey-support'
 
 _TIMEOUT = 8.0
@@ -190,7 +190,7 @@ def download_package(package: ReleasePackage, destination: Path) -> Path:
                         or name.endswith('/') or any(part in ('', '.', '..') for part in parts)):
                     raise ValueError(f'배포 파일에 허용되지 않은 경로가 있습니다: {name}')
             if missing := [p for p in _REQUIRED if f'{top}/{p}' not in names]:
-                raise ValueError('배포 파일에 필요한 파일이 없습니다: ' + ', '.join(missing))
+                raise ValueError('배포 파일에 필요한 파일이 없습니다: ' + ', '.join(p.rsplit('/', 1)[-1] for p in missing))
             if _declared_version(archive.read(f'{top}/{_SUPPORT}/journey_update.py')) != package.version:
                 raise ValueError('배포 파일의 버전이 릴리스와 다릅니다.')
             archive.extractall(destination)

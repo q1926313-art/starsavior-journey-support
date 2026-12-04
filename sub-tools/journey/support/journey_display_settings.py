@@ -9,7 +9,7 @@ from threading import Thread
 import tkinter as tk
 from tkinter import ttk
 
-from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER
+from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER, note_box
 from journey_update import VERSION, check_update, download_package, launch_installer
 
 SIDES = {'top': '위쪽', 'bottom': '아래쪽', 'left': '왼쪽', 'right': '오른쪽'}
@@ -57,17 +57,19 @@ class DisplaySettings(ttk.Frame):
         release.columnconfigure(0, weight=1)
         ttk.Label(release, name='version', text=f'설치 버전  v{VERSION}', style='Meta.Panel.TLabel').grid(
             row=0, column=0, sticky='w')
-        self.update_button = ttk.Button(release, text='업데이트 확인', style='Settings.TButton',
+        # The note keeps two reserved lines and both buttons fill one fixed slot,
+        # so checking or finding an update moves nothing.
+        note, self.update_note = note_box(release, 2, text='누를 때만 GitHub에서 새 버전을 확인해요.')
+        note.grid(row=1, column=0, sticky='ew', pady=(2, 0), padx=(0, 8))
+        slot = ttk.Frame(release, style='Panel.TFrame')
+        slot.grid(row=0, column=1, rowspan=2, sticky='e')
+        self.update_button = ttk.Button(slot, text='업데이트 확인', style='Settings.TButton',
                                         command=self._check_update)
-        self.update_button.grid(row=0, column=1, sticky='e')
-        self.update_note = ttk.Label(release, style='Meta.Panel.TLabel', justify='left', wraplength=275)
-        self.update_note.grid(row=1, column=0, sticky='ew', pady=(4, 0))
-        self.update_note.bind('<Configure>', lambda e: self.update_note.configure(wraplength=max(1, e.width)))
-        self.install_button = ttk.Button(release, text='업데이트 진행', style='Settings.TButton',
+        self.install_button = ttk.Button(slot, text='업데이트 진행', style='Confirm.TButton',
                                          command=self._install_update)
-        self.install_button.grid(row=1, column=1, sticky='ne', pady=(4, 0))
-        self.update_note.grid_remove()
-        self.install_button.grid_remove()
+        slot.configure(width=max(self.update_button.winfo_reqwidth(), self.install_button.winfo_reqwidth()),
+                       height=max(self.update_button.winfo_reqheight(), self.install_button.winfo_reqheight()))
+        self.update_button.place(relwidth=1, relheight=1)
         tk.Frame(self, height=1, background=OUTLINE).pack(fill='x', pady=(0, 10))
         ttk.Label(self, text='여정 난이도', style='Section.Panel.TLabel').pack(anchor='w', pady=(0, 6))
         difficulties = ttk.Frame(self, style='Panel.TFrame')
@@ -96,11 +98,12 @@ class DisplaySettings(ttk.Frame):
         self.description = ttk.Label(self, textvariable=self.hint, style='Meta.Panel.TLabel', justify='left', wraplength=340)
         self.description.pack(fill='x', pady=(10, 12))
         self.description.bind('<Configure>', lambda e: self.description.configure(wraplength=max(1,e.width)))
+        # Pack the bottom rows first: a window shorter than the settings must never clip them.
         self.start_button = ttk.Button(self, text='여정 시작', command=begin, style='Confirm.TButton')
-        self.start_button.pack(side='bottom', fill='x', pady=(7, 0))
+        self.start_button.pack(side='bottom', fill='x', pady=(7, 0), before=release)
         self.start_button.bind('<Return>', lambda _: (self.start_button.invoke(), 'break')[1])
         speed_row = ttk.Frame(self, style='Panel.TFrame')
-        speed_row.pack(side='bottom', fill='x', pady=(0, 2))
+        speed_row.pack(side='bottom', fill='x', pady=(0, 2), after=self.start_button)
         self.speed_button = self.make_speed_button(speed_row)
         self.speed_button.pack(side='left')
         ttk.Label(speed_row, text='화살표  Tab    /    SKIP  Esc', style='Meta.Panel.TLabel').pack(
@@ -111,9 +114,7 @@ class DisplaySettings(ttk.Frame):
         if self.update_button.instate(['disabled']):
             return
         self.update_button.state(['disabled'])
-        self.install_button.grid_remove()
         self.update_note.configure(text='GitHub에서 최신 버전을 확인하는 중…')
-        self.update_note.grid()
         reply = SimpleQueue()
 
         def fetch():
@@ -137,14 +138,14 @@ class DisplaySettings(ttk.Frame):
         self.update_button.state(['!disabled'])
         self._package = package
         if package is not None:
-            self.install_button.state(['!disabled'])
-            self.install_button.grid()
+            # The same cell now installs what the check found.
+            self.update_button.place_forget()
+            self.install_button.place(relwidth=1, relheight=1)
 
     def _install_update(self):
         package = self._package
         if package is None or self.install_button.instate(['disabled']):
             return
-        self.update_button.state(['disabled'])
         self.install_button.state(['disabled'])
         self.update_note.configure(text=f'v{package.version}을 내려받고 확인하는 중…')
         reply = SimpleQueue()
@@ -181,7 +182,6 @@ class DisplaySettings(ttk.Frame):
                 self.after(300, self._close_app)
                 return
         self.update_note.configure(text=error)
-        self.update_button.state(['!disabled'])
         self.install_button.state(['!disabled'])
 
     def make_speed_button(self, parent):

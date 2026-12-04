@@ -18,7 +18,7 @@ from PIL import Image, ImageTk
 from journey_click import GameClickReader
 from journey_choice_hud import ChoiceHUD
 from journey_display_settings import DisplaySettings, add_scrollbar
-from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER, install_theme
+from journey_theme import ACCENT, BACKGROUND, GOLD, INK, MUTED, OUTLINE, PAPER, install_theme, note_box
 from journey_deck import EMPTY_SLOT
 from journey_dock import WindowDock, fit_setup_window
 from journey_journal import SessionJournal, event_title
@@ -51,6 +51,8 @@ CHOICE_FRAME_TTL = 1.1
 PICK_TTL = 7.0
 DOCK_POLL_MS = 120
 DISCOVERY_MS = 1000
+# Live window size at 96 dpi until it is fitted beside the game or docked.
+PANEL_SIZE = (408, 720)
 MANUAL = "직접 입력"
 
 STAGE_TITLES = {
@@ -261,10 +263,14 @@ class JourneyPanel:
         self.speed_button = self.settings.make_speed_button(self.actions)
         self.journal_button = button(self.actions, "이번 여정 기록", "Back.TButton", self._toggle_journal)
         self.speed_note = tk.StringVar(self.root)
-        self.speed_label = ttk.Label(self.actions, textvariable=self.speed_note, style="Meta.Panel.TLabel")
+        # A fixed box beside the settings button: status text never resizes a row or column.
+        self.speed_box, self.speed_label = note_box(self.actions, 2, textvariable=self.speed_note, anchor="w")
         self.settings.speed.trace_add("write", self._speed_changed)
-        self.actions.columnconfigure(1, weight=1)
-        self.dock_label = ttk.Label(self.actions, textvariable=self.dock_note, style="Meta.Panel.TLabel",
+        # Equal halves, every button filling its cell: labels can change without moving a button.
+        self.actions.columnconfigure(0, weight=1, uniform="action")
+        self.actions.columnconfigure(1, weight=1, uniform="action")
+        # Shown under the status line, so a docking note shortens the report, not the button rows.
+        self.dock_label = ttk.Label(self.panel, textvariable=self.dock_note, style="Meta.Panel.TLabel",
                                     justify="left")
         self.dock_label.bind("<Configure>", lambda e: self.dock_label.configure(wraplength=e.width))
 
@@ -326,7 +332,7 @@ class JourneyPanel:
         self.latest_at = 0.0
         self.result_until = 0.0
         self.confirm_ready = False
-        for button in (self.hero_button, self.deck_button, self.back_button, self.settings_button, self.speed_label,
+        for button in (self.hero_button, self.deck_button, self.back_button, self.settings_button, self.speed_box,
                        self.manual_button, self.journal_button, self.speed_button,
                        self.change_hero, self.change_arcana, self.cancel_edit):
             button.grid_remove()
@@ -348,28 +354,39 @@ class JourneyPanel:
             self.body.pack_forget()
             self.actions.pack_forget()
             self.settings.pack(fill="both", expand=True)
+            self._lock_size()
             return
         self.settings.pack_forget()
         self.actions.pack(side="bottom", fill="x", pady=(7, 0))
         self.body.pack(fill="both", expand=True)
+        # The settings button keeps the bottom-right cell in every stage.
+        left, right, gap = {"padx": (0, 3)}, {"padx": (3, 0)}, (6, 0)
         if stage in ("hero", "arcana"):
-            self.manual_button.grid(row=0, column=0, sticky="w")
+            # The confirm face is taller: let its neighbour fill the same row.
+            self.manual_button.grid(row=0, column=0, sticky="nsew", **left)
+            confirm = self.hero_button if stage == "hero" else self.deck_button
+            confirm.grid(row=0, column=1, sticky="nsew", **right)
             if self.editing_selection:
-                self.cancel_edit.grid(row=1, column=0, sticky="w", pady=(6, 0))
-        if stage == "hero":
-            self.hero_button.grid(row=0, column=1, sticky="e")
-        elif stage == "arcana":
-            self.deck_button.grid(row=0, column=1, sticky="e")
-            if not self.editing_selection:
-                self.back_button.grid(row=1, column=0, sticky="w", pady=(6, 0))
+                self.cancel_edit.grid(row=1, column=0, sticky="ew", pady=gap, **left)
+            elif stage == "arcana":
+                self.back_button.grid(row=1, column=0, sticky="ew", pady=gap, **left)
+            self.settings_button.grid(row=1, column=1, sticky="ew", pady=gap, **right)
         else:
             self.training_band.pack(before=self.body, fill="x", pady=(0, 7))
-            self.change_hero.grid(row=2, column=0, sticky="ew", pady=(6, 0))
-            self.change_arcana.grid(row=2, column=1, sticky="ew", padx=(6, 0), pady=(6, 0))
-            self.speed_button.grid(row=0, column=0, sticky="ew")
-            self.journal_button.grid(row=0, column=1, sticky="e")
-            self.speed_label.grid(row=1, column=0, sticky="w")
-        self.settings_button.grid(row=1, column=1, sticky="e", pady=(6, 0))
+            self.speed_button.grid(row=0, column=0, sticky="ew", **left)
+            self.journal_button.grid(row=0, column=1, sticky="ew", **right)
+            self.change_hero.grid(row=1, column=0, sticky="ew", pady=gap, **left)
+            self.change_arcana.grid(row=1, column=1, sticky="ew", pady=gap, **right)
+            self.speed_box.grid(row=2, column=0, sticky="nsew", pady=gap, **left)
+            self.settings_button.grid(row=2, column=1, sticky="sew", pady=gap, **right)
+        self._lock_size()
+
+    def _lock_size(self) -> None:
+        # Content never resizes the window; only this default, a fit beside the game or the dock does.
+        if self.sized_for is None and self.dock is None:
+            width, height = (round(side * self.scale) for side in PANEL_SIZE)
+            height = min(height, self.root.winfo_screenheight() - round(96 * self.scale))
+            self.root.geometry(f"{width}x{height}")
 
     def _show_settings(self) -> None:
         if self.discovery_timer is not None:
@@ -494,9 +511,9 @@ class JourneyPanel:
             if note != self.dock_note.get():
                 self.dock_note.set(note)
                 if note:
-                    self.dock_label.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(5, 0))
+                    self.dock_label.pack(after=self.readout, fill="x", pady=(0, 5))
                 else:
-                    self.dock_label.grid_remove()
+                    self.dock_label.pack_forget()
         self._update_hud()
         self.dock_timer = self.root.after(DOCK_POLL_MS, self._track_dock)
 
@@ -519,10 +536,9 @@ class JourneyPanel:
             self.hud = None
         if self.dock is not None:
             self.dock = None
-            self.root.geometry("")
             self.sized_for = None
             self.dock_note.set("")
-            self.dock_label.grid_remove()
+            self.dock_label.pack_forget()
 
     def _start(self) -> None:
         if self.process is not None or (self.image is None and self.selected is None):
@@ -946,7 +962,8 @@ class JourneyPanel:
         self.pin_revision += 1  # discard pre-edit OCR, including an in-flight setup response
         self.result_until = 0.0
         self.manual_button.configure(text="자동 인식으로")
-        self.manual_form.pack(before=self.body, fill="x", pady=(0, 5))
+        # The window keeps its size: the picker and the report share the height between status and buttons.
+        self.manual_form.pack(before=self.body, fill="both", expand=True, pady=(0, 5))
         self._manual_changed()
         self.manual_form.focus_field()
 
@@ -1221,17 +1238,14 @@ class JourneyPanel:
                 tag, text = "skill", ""
             self.report.insert("end", text + ("\n" if index + 1 < len(blocks) else ""), tag)
         self.report.configure(state="disabled")
-        if self.dock is not None:
+        if self.image is None:
+            # The live window keeps its size; only the reading position follows the page.
             self.report.yview_moveto(position)
             return
-        if self.stage == "support" and not blocks:
-            self.report.yview_moveto(0.0)
-            return
-        # Let short selection screens shrink; lengthy reports scroll at a bounded height.
+        # An archive view has no controls: fit the short report, scroll a long one.
         pixels = self.report.tk.call(self.report._w, "count", "-update", "-ypixels", "1.0", "end")
         line = font.nametofont("TkDefaultFont", root=self.root).metrics("linespace")
-        max_lines = 25 if self.image is not None else 14
-        self.report.configure(height=max(3, min(max_lines, (int(pixels) + line - 1) // line)))
+        self.report.configure(height=max(3, min(25, (int(pixels) + line - 1) // line)))
         self.report.yview_moveto(position)
 
     def _close(self) -> None:
